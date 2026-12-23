@@ -1,0 +1,29 @@
+name: Build local map candidate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          pip install osmium scipy numpy
+          curl -fLO --retry 2 https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf
+          curl -fLO --retry 2 https://s3.amazonaws.com/elevation-tiles-prod/skadi/S24/S24W047.hgt.gz
+          python prepare.py sudeste-latest.osm.pbf S24W047.hgt.gz
+          npm ci
+          npm test
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate
+          path: public/sp.gz
+          retention-days: 3

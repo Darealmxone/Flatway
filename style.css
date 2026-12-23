@@ -690,3 +690,229 @@ button:active {
     grid-column: 2/3;
   }
 }
+
+/* Route comparison */
+.objective,
+.compare,
+.overlay,
+.peak-label {
+  display: flex;
+  align-items: center;
+}
+.objective {
+  gap: 4px;
+  margin: -6px 0 12px;
+  padding: 0;
+}
+.objective button {
+  flex: 1 1 auto;
+  min-height: 34px;
+  border: 1px solid #dbe6e2;
+  border-radius: 20px;
+  font-size: 11.5px;
+  letter-spacing: -0.2px;
+  color: #3a584e;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.objective button[aria-pressed="true"] {
+  background: #e6f7e9;
+  border-color: #b1dabb;
+  color: #135e43;
+}
+.peak-button {
+  gap: 5px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: #5149cf;
+  min-height: 0;
+}
+.peak-button svg {
+  width: 16px;
+  color: inherit;
+}
+.stats > div {
+  min-width: 28%;
+}
+.stats > div + div {
+  padding-left: 5%;
+}
+.compare {
+  color: #415851;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.compare button {
+  font-size: 12px;
+  border-radius: 18px;
+  min-height: 30px;
+  padding: 2px 10px;
+  gap: 5px;
+  color: inherit;
+  background: #edf3f1;
+}
+.compare button svg {
+  width: 14px;
+}
+.peak-label {
+  background: #192f33;
+  color: white;
+  border: 2px solid white;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 18px;
+  box-shadow: 0 2px 9px #09201e42;
+  padding: 5px 8px;
+  pointer-events: none;
+}
+.overlay {
+  position: absolute;
+  grid-row: 1/2;
+  top: calc(var(--pad) + 52px);
+  left: 10px;
+  z-index: 1;
+  min-height: 34px;
+  gap: 7px;
+  padding: 0 12px;
+  border-radius: 19px;
+  color: #374c60;
+  background: #fffffff5;
+  box-shadow: 0 2px 12px #0a29271f;
+  font-size: 12px;
+}
+
+.overlay span {
+  width: 22px;
+  border-top: 3px dashed;
+}
+.overlay[aria-pressed="false"] span {
+  opacity: 0.4;
+}
+.legend {
+  color: #007350;
+}
+.legend b + b {
+  color: #a45107;
+}
+.legend b + b + b {
+  color: #be312e;
+}
+.option {
+  justify-content: space-between;
+}
+.option b {
+  display: block;
+  width: auto;
+  margin: 0 0 5px;
+}
+.option small {
+  font-size: 12px;
+}
+.option span {
+  line-height: 1.4;
+}
+.calculating {
+  font-size: 14px;
+  padding: 20px 0;
+}
+input[type="range"] {
+  padding-inline: 0;
+  min-height: 42px;
+}
+@media (min-width: 700px) {
+  .overlay {
+    grid-column: 2/3;
+  }
+  section {
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+  }
+}
+@media (max-height: 740px) {
+  .objective {
+    margin: 0 0 6px;
+  }
+  .objective button {
+    min-height: 32px;
+  }
+
+  .compare {
+    margin: 0 0 4px;
+  }
+}
+@media (max-width: 360px) {
+  .objective button {
+    font-size: 10.5px;
+    padding-inline: 4px;
+  }
+  .compare {
+    font-size: 11px;
+  }
+  .details {
+    font-size: 12px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .objective button,
+  .compare {
+    color: #c2dbd6;
+    border-color: #405b65;
+  }
+  .objective button[aria-pressed="true"] {
+    background: #26493f;
+    color: #c1faa4;
+    border-color: #427457;
+  }
+  .peak-button {
+    color: #c2bcff;
+  }
+  .compare button {
+    background: #273e48;
+  }
+  .overlay {
+    color: #f4f8ff;
+    background: #283944;
+  }
+  .legend {
+    color: #007350;
+  }
+}
+.option .via {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #336757;
+}
+@media (prefers-color-scheme: dark) {
+  .option .via {
+    color: #9dcfc0;
+  }
+}
+@media (max-height: 660px) and (max-width: 699px) {
+  footer {
+    display: none;
+  }
+  .stops div button {
+    min-height: 35px;
+    font-size: 15px;
+  }
+  .overlay {
+    top: calc(var(--pad) + 47px);
+    min-height: 29px;
+    font-size: 11px;
+  }
+  .legend {
+    bottom: 20px;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .pin,
+  .peak-label {
+    font-size: 11px;
+  }
+  .pin {
+    width: 25px;
+    height: 25px;
+  }
+}

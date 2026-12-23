@@ -1,3 +1,4 @@
+import { above } from "./profile.ts";
 import { type Point, type Route, type Data, dist } from "./route.ts";
 export function direction(a: Point, b: Point, c: Point) {
   const x = (b[0] - a[0]) * 1.021,
@@ -71,13 +72,7 @@ export function guidance(
     }
     m += path.edges[j++].len;
   }
-  let climb = 0,
-    d = 0;
-  for (const e of path.edges.slice(idx)) {
-    if (d > 160) break;
-    if (e.g > grade) climb += e.len;
-    d += e.len;
-  }
+  const climb = above(path.grades, grade, progress, progress + 160);
   return {
     projected,
     idx,

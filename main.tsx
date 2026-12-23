@@ -2,8 +2,20 @@ import { frame } from "./camera";
 import { directory } from "./search";
 import { applyTerrain } from "./terrain";
 import { guidance } from "./guidance";
-import { effort, steep } from "./route";
-import React, {
+import { effort, step as detourStep, MAX_DETOUR } from "./route";
+import { plannerClient, type Planner } from "./plannerClient";
+import { gentler, type Choices } from "./planner";
+import {
+  Comparison,
+  Modes,
+  Stats,
+  Summary,
+  km,
+  meters,
+  modeLabel,
+  pct,
+} from "./RoutePanel";
+import {
   useState as state,
   useMemo as memo,
   useEffect as effect,
@@ -15,7 +27,6 @@ import {
   LocateFixed,
   SlidersHorizontal,
   Mountain,
-  ArrowUpRight,
   Navigation,
   X,
   MapPin,
@@ -34,8 +45,6 @@ import {
   dist,
   local,
   landmarks,
-  network,
-  options,
 } from "./route";
 const root = createRoot(document.querySelector("#root")!);
 function saved<T>(key: string, initial: T) {
@@ -54,41 +63,12 @@ function saved<T>(key: string, initial: T) {
   }
   return [value, save] as const;
 }
-const meters = (v: number) => Math.round(v) + " m";
-const km = (v: number) => (v / 1000).toFixed(2).replace(".", ",") + " km";
-const modes = ["Curta", "Mista", "Suave", "Entrega", "Eco"];
-function Profile({ r, db }: { r: Route; db: Data }) {
-  const h = r.ids.map((i) => db.nodes[i][2] / 10),
-    lo = Math.min(...h),
-    hi = Math.max(...h);
-  let x = 0;
-  const line = h
-    .map((v, i) => {
-      if (i) x += r.edges[i - 1].len;
-      return (
-        (i ? "L" : "M") +
-        (x / r.len) * 300 +
-        "," +
-        (35 - (31 * (v - lo)) / Math.max(1, hi - lo))
-      );
-    })
-    .join(" ");
-  return (
-    <div className="profile">
-      <small>{meters(h[0])}</small>
-      <svg viewBox="0 0 300 40" preserveAspectRatio="none">
-        <path d={line + " L300,40 H0 Z"} fill="#eeecff" />
-        <path d={line} fill="none" stroke="#6154dc" strokeWidth="2" />
-      </svg>
-      <small>{meters(h.at(-1)!)}</small>
-    </div>
-  );
-}
-function App({ db }: { db: Data }) {
-  const net = memo(() => network(db), []);
+function App({ db, plan }: { db: Data; plan: Planner }) {
   const [stops, set] = state([landmarks[0], landmarks[5]]),
-    [mode, choose] = state(2),
-    [limit, cap] = saved("limit", 30),
+    [mode, select] = state(2),
+    [preference, cap] = saved("limit", 30),
+    [zoomed, zoom] = state(false),
+    [compare, overlay] = state(true),
     [heat, tint] = state(false),
     [search, edit] = state(-1),
     [query, type] = state(""),
@@ -108,6 +88,12 @@ function App({ db }: { db: Data }) {
     [daily, record] = saved("day", { date: "", meters: 0, rise: 0 }),
     [more, show] = state(false),
     [distance, travel] = state(0);
+  const limit = Number.isFinite(preference)
+    ? Math.max(
+        0,
+        Math.min(MAX_DETOUR, Math.round(preference / detourStep) * detourStep),
+      )
+    : 30;
   const date = new Date().toLocaleDateString("pt-BR");
   const today = daily.date === date ? daily : { date, meters: 0, rise: 0 };
   const fatigue = Math.min(1, today.meters / 90000 + today.rise / 1200);
@@ -123,29 +109,58 @@ function App({ db }: { db: Data }) {
   const view = ref<ReturnType<typeof scene> | null>(null),
     last = ref(""),
     watch = ref<number | undefined>(undefined);
-  const all = memo(
-    () => net.plan(stops[0].p, stops[1].p, grade, limit),
-    [stops, grade, limit],
-  );
-  const routes = memo(
-    () => options(all, limit, grade, guide ? 0 : fatigue, mass, watts),
-    [all, limit, grade, fatigue, mass, watts, guide],
-  );
+  const [choices, updateChoices] = state<Choices>();
+  const [retry, requestAgain] = state(0);
+  const [failed, reportFailure] = state(false);
   const live = ref<Route | undefined>(undefined);
-  const r = (guide ? live.current : undefined) ?? routes[mode],
-    base = routes[0];
+  const [active, setActive] = state<Route>();
+  const planning = ref(false);
+  const routes = choices?.[limit / detourStep] ?? [];
+  const r = (guide ? active : undefined) ?? routes[mode];
+  const base = routes[0];
   const offer =
-    mode === 2 && r && !guide
-      ? all
-          .filter(
-            (v) =>
-              v.len > base.len * (1 + limit / 100) &&
-              v.len <= base.len * 1.7 &&
-              v.peak < r.peak - 0.5,
-          )
-          .sort((x, y) => x.len - y.len)[0]
-      : undefined;
-  const metrics = r && effort(r, mass, watts);
+    mode === 2 && !guide && choices ? gentler(choices, limit) : undefined;
+  const altMode =
+    r === base ? ([2, 5, 6, 1, 3, 4].find((i) => routes[i] !== r) ?? 0) : 0;
+  const alt = !guide && routes[altMode] !== r ? routes[altMode] : undefined;
+  const metrics = memo(() => r && effort(r, mass, watts), [r, mass, watts]);
+  function choose(index: number) {
+    zoom(false);
+    select(index);
+  }
+  effect(() => {
+    if (guide) return;
+    // Never let an obsolete search replace newer stops or GPS guidance.
+    let valid = true;
+    zoom(false);
+    updateChoices(undefined);
+    reportFailure(false);
+    const timer = window.setTimeout(
+      () => {
+        plan({
+          from: stops[0].p,
+          to: stops[1].p,
+          grade,
+          mass,
+          watts,
+          fatigue,
+        }).then(
+          (result) => {
+            if (valid) updateChoices(result);
+          },
+          () => {
+            if (valid) reportFailure(true);
+          },
+        );
+      },
+      settings ? 180 : 0,
+    );
+    return () => {
+      valid = false;
+      window.clearTimeout(timer);
+    };
+  }, [stops, grade, mass, watts, guide, fatigue, retry]);
+
   const find = memo(() => directory(db), []);
   const results = memo(
     () => (query ? find(query, stops[0].p) : [...favorites, ...find("")]),
@@ -156,6 +171,11 @@ function App({ db }: { db: Data }) {
   function end() {
     view.current?.stop();
     token.current++;
+    live.current = undefined;
+    planning.current = false;
+    setActive(undefined);
+    zoom(false);
+    say("");
     progress.current = 0;
     outside.current = 0;
     lastPoint.current = undefined;
@@ -169,7 +189,6 @@ function App({ db }: { db: Data }) {
   }
   function change(i: number, s: Stop) {
     end();
-    say("");
     pick(undefined);
     edit(-1);
     type("");
@@ -179,7 +198,9 @@ function App({ db }: { db: Data }) {
     try {
       view.current = scene(
         db,
-        (p) => pick(p),
+        (p) => {
+          if (watch.current == null) pick(p);
+        },
         () => say("Mapa indisponível. Reabra o app."),
         browse,
       );
@@ -196,9 +217,10 @@ function App({ db }: { db: Data }) {
               refresh(reg.waiting);
           };
           check();
-          reg.onupdatefound = () => {
+          const trackUpdate = () =>
             reg.installing?.addEventListener("statechange", check);
-          };
+          trackUpdate();
+          reg.onupdatefound = trackUpdate;
           return navigator.serviceWorker.ready;
         })
         .then((registration) => {
@@ -213,8 +235,15 @@ function App({ db }: { db: Data }) {
   }, []);
   effect(() => {
     view.current?.map.resize();
-    view.current?.draw(r, heat, !guide);
-  }, [r, heat, guide, !!offer]);
+    view.current?.draw(
+      r,
+      heat,
+      !guide,
+      grade,
+      compare ? alt : undefined,
+      zoomed,
+    );
+  }, [r, heat, guide, grade, alt, compare, zoomed, !!offer, mode, !!msg]);
   effect(() => {
     if (!guide || battery || !navigator.wakeLock) return;
     let released = false,
@@ -258,31 +287,39 @@ function App({ db }: { db: Data }) {
       end();
       say("GPS indisponível. Confira a permissão de localização.");
     };
-    const update = ({ coords: c }: GeolocationPosition) => {
-      if (session !== token.current) return;
+    const update = async ({ coords: c }: GeolocationPosition) => {
+      if (session !== token.current || planning.current) return;
       if (c.accuracy > 65) {
         say("Sinal GPS fraco");
         return;
       }
       const p = local(c.longitude, c.latitude);
-      if (!follow) view.current?.locate(p);
-      if (net.snap(p) < 0) {
+      if (p[0] < -3080 || p[0] > 3980 || p[1] < -3180 || p[1] > 2380) {
         end();
         say("GPS fora da área coberta");
         return;
       }
       say("");
       if (!follow) {
+        view.current?.locate(p);
         change(0, { name: "Minha localização", p });
         return;
       }
-      ride(true);
       if (dist(p, stops[1].p) < 40) {
         end();
         say("Você está perto do destino");
         return;
       }
 
+      if (live.current && dist(p, db.nodes[live.current.ids.at(-1)!]) < 22) {
+        end();
+        say(
+          "Fim da rota. Confira o acesso ao destino a " +
+            meters(dist(p, stops[1].p)) +
+            ".",
+        );
+        return;
+      }
       let step =
         live.current && guidance(p, live.current, db, grade, progress.current);
       if (step && step.offset > Math.max(42, c.accuracy * 1.4)) {
@@ -293,20 +330,40 @@ function App({ db }: { db: Data }) {
         step = undefined;
       } else outside.current = 0;
       if (!step) {
-        const next = options(
-          net.plan(p, stops[1].p, grade, limit),
-          limit,
-          grade,
-          fatigue,
-          mass,
-          watts,
-        )[mode];
+        planning.current = true;
+        say(live.current ? "Recalculando…" : "Conferindo o trajeto…");
+        let next: Route | undefined;
+        try {
+          // Keep the preview when the first fix is already on its first street.
+          if (!live.current && r) {
+            const here = guidance(p, r, db, grade);
+            if (here.offset <= 22 && here.progress < 80) next = r;
+          }
+          if (!next) {
+            const current = await plan({
+              from: p,
+              to: stops[1].p,
+              grade,
+              mass,
+              watts,
+              fatigue,
+            });
+            next = current[limit / detourStep]?.[mode];
+          }
+        } catch {
+          next = undefined;
+        }
+        if (session !== token.current) return;
+        planning.current = false;
+        say("");
         if (!next) {
           end();
           say("Não foi possível recalcular");
           return;
         }
         live.current = next;
+        setActive(next);
+        lastPoint.current = undefined;
         progress.current = 0;
         outside.current = 0;
         last.current = "";
@@ -390,13 +447,13 @@ function App({ db }: { db: Data }) {
       timeout: 22000,
     };
     if (follow) {
-      live.current = undefined;
+      ride(true);
+      hint("Buscando GPS…");
+      travel(r?.len ?? 0);
       watch.current = navigator.geolocation.watchPosition(update, fail, opts);
     } else navigator.geolocation.getCurrentPosition(update, fail, opts);
   }
 
-  const saving =
-    r && base ? Math.round(steep(base, grade) - steep(r, grade)) : 0;
   return (
     <main>
       <div id="map" />
@@ -436,7 +493,12 @@ function App({ db }: { db: Data }) {
         <button
           title="Inclinação"
           className={heat ? "on" : ""}
-          onClick={() => tint(!heat)}
+          aria-pressed={heat}
+          aria-label="Inclinação"
+          onClick={() => {
+            tint(!heat);
+            zoom(false);
+          }}
         >
           <Mountain />
         </button>
@@ -453,8 +515,25 @@ function App({ db }: { db: Data }) {
       </div>
       {heat && (
         <div className="legend">
-          <b>● até 4%</b> <b>● 4–7%</b> <b>● &gt;7%</b>
+          <b>● até {grade}%</b>{" "}
+          <b>
+            ● {grade}–{grade + 2}%
+          </b>{" "}
+          <b>● &gt;{grade + 2}%</b>
         </div>
+      )}
+      {alt && !pin && !zoomed && (
+        <button
+          className="overlay"
+          aria-pressed={compare}
+          aria-label={"Comparar no mapa com " + modeLabel(altMode)}
+          onClick={() => overlay(!compare)}
+        >
+          <span />
+          {compare
+            ? modeLabel(altMode)
+            : "Mostrar " + modeLabel(altMode)} · {pct(alt.peak)}
+        </button>
       )}
       {pin && (
         <div className="pinmenu">
@@ -495,85 +574,52 @@ function App({ db }: { db: Data }) {
                 </button>
               ))}
             </div>
-            <button title="Inverter" onClick={() => set([...stops].reverse())}>
+            <button
+              title="Inverter"
+              aria-label="Inverter"
+              onClick={() => {
+                end();
+                pick(undefined);
+                set([...stops].reverse());
+              }}
+            >
               <ArrowUpDown />
             </button>
           </div>
         )}
         {r ? (
           <>
-            {!guide && (
-              <nav>
-                {modes.map((n, i) => (
-                  <button
-                    key={n}
-                    className={i === mode ? "on" : ""}
-                    onClick={() => choose(i)}
-                  >
-                    {n}
-                    <small>
-                      {routes[i].peak.toFixed(1).replace(".", ",")}%
-                    </small>
-                  </button>
-                ))}
-              </nav>
-            )}
-            <div className="stats">
-              <div>
-                {km(r.len)}
-                <small>Distância</small>
-              </div>
-              <div>
-                <ArrowUpRight />
-                {meters(r.up)}
-                <small>Subida est.</small>
-              </div>
-              <div>
-                {r.peak.toFixed(1).replace(".", ",")}%
-                <small>Pico em 60 m</small>
-              </div>
-            </div>
-            {!guide && (
-              <>
-                <Profile r={r} db={db} />
-                <button className="details" onClick={() => show(true)}>
-                  {Math.ceil(metrics.minutes)} min · {Math.round(metrics.kcal)}{" "}
-                  kcal · {meters(steep(r, grade))} acima de {grade}%{" "}
-                  <ChevronRight />
-                </button>
-                {offer ? (
-                  <button
-                    className="offer"
-                    onClick={() =>
-                      cap(
-                        Math.min(
-                          70,
-                          Math.ceil((offer.len / base.len - 1) * 20) * 5,
-                        ),
-                      )
+            {!guide && <Modes routes={routes} mode={mode} choose={choose} />}
+            <Stats
+              r={r}
+              zoomed={zoomed}
+              inspect={
+                !guide
+                  ? () => {
+                      if (!zoomed) tint(true);
+                      zoom(!zoomed);
                     }
-                  >
-                    Permitir +{meters(offer.len - base.len)} · pico{" "}
-                    {r.peak.toFixed(1).replace(".", ",")}% →{" "}
-                    {offer.peak.toFixed(1).replace(".", ",")}% <ChevronRight />
-                  </button>
-                ) : (
-                  <p className="compare">
-                    {r === base
-                      ? mode === 0
-                        ? "Trajeto mais curto"
-                        : "Sem desvio nesta opção"
-                      : "+" +
-                        meters(r.len - base.len) +
-                        " de desvio · " +
-                        (saving === 0
-                          ? "pico de " + r.peak.toFixed(1) + "%"
-                          : meters(Math.abs(saving)) +
-                            (saving > 0 ? " a menos" : " a mais") +
-                            " em rampas")}
-                  </p>
-                )}
-              </>
+                  : undefined
+              }
+            />
+            {!guide && (
+              <Summary
+                db={db}
+                r={r}
+                routes={routes}
+                mode={mode}
+                limit={limit}
+                grade={grade}
+                mass={mass}
+                watts={watts}
+                offer={offer}
+                accept={(v) => {
+                  zoom(false);
+                  cap(v);
+                }}
+                compare={() => show(true)}
+                settings={() => open(true)}
+              />
             )}
             <button className="go" onClick={() => (guide ? end() : gps(true))}>
               <Navigation size={18} />
@@ -583,8 +629,16 @@ function App({ db }: { db: Data }) {
               LiDAR municipal · Estimativas · Mantenha a tela ativa
             </footer>
           </>
+        ) : failed ? (
+          <button className="go" onClick={() => requestAgain(retry + 1)}>
+            Falha no cálculo · Tentar novamente
+          </button>
+        ) : !choices ? (
+          <p role="status" className="calculating">
+            Comparando trajetos e subidas…
+          </p>
         ) : (
-          <p>
+          <p role="status">
             Sem rota. Escolha pontos distintos perto de vias cicláveis na área
             coberta.
           </p>
@@ -656,33 +710,34 @@ function App({ db }: { db: Data }) {
         <dialog open>
           <div className="row">
             <h2>Comparar trajetos</h2>
-            <button onClick={() => show(false)}>
+            <button aria-label="Fechar comparação" onClick={() => show(false)}>
               <X />
             </button>
           </div>
           <p>
             Desvio de até {limit}% · Rampas acima de {grade}%
           </p>
-          {routes.map((v, i) => (
-            <button
-              key={i}
-              className={"option " + (mode === i ? "active" : "")}
-              onClick={() => {
-                choose(i);
-                show(false);
-              }}
-            >
-              <b>{modes[i]}</b>
-              <span>
-                {km(v.len)} · {Math.ceil(effort(v, mass, watts).minutes)} min ·
-                ↗ {meters(v.up)}
-                <small>
-                  Pico {v.peak.toFixed(1)}% · {meters(steep(v, grade))} em
-                  rampas
-                </small>
-              </span>
-            </button>
-          ))}
+          <Comparison
+            db={db}
+            routes={routes}
+            mode={mode}
+            grade={grade}
+            mass={mass}
+            watts={watts}
+            choose={(i) => {
+              choose(i);
+              show(false);
+            }}
+          />
+          <p>
+            Os trechos tracejados mostram a outra rota. Toque na porcentagem do
+            pico para localizar a subida mais íngreme.
+          </p>
+          <p>
+            Distância entre o ponto e a via usada · A{" "}
+            {meters(dist(stops[0].p, db.nodes[r.ids[0]]))} · B{" "}
+            {meters(dist(stops[1].p, db.nodes[r.ids.at(-1)!]))}
+          </p>
           <h3>Valor da entrega</h3>
           <input
             inputMode="decimal"
@@ -715,12 +770,15 @@ function App({ db }: { db: Data }) {
         <dialog open>
           <div className="row">
             <h2>Preferências</h2>
-            <button onClick={() => open(false)}>
+            <button
+              aria-label="Fechar preferências"
+              onClick={() => open(false)}
+            >
               <X />
             </button>
           </div>
           <p>
-            Hoje · {km(today.meters)} · ↗ {meters(today.rise)}
+            Hoje · {km(today.meters)} · {meters(today.rise)} de subida
           </p>
           <h3>Inclinação preferida · até {grade}%</h3>
           <input
@@ -728,6 +786,7 @@ function App({ db }: { db: Data }) {
             min="2"
             max="12"
             disabled={guide}
+            aria-label="Inclinação preferida"
             value={grade}
             onChange={(e) => prefer(+e.target.value)}
           />
@@ -737,9 +796,13 @@ function App({ db }: { db: Data }) {
             min="0"
             max="70"
             step="5"
+            aria-label="Desvio máximo"
             value={limit}
             disabled={guide}
-            onChange={(e) => cap(+e.target.value)}
+            onChange={(e) => {
+              zoom(false);
+              cap(+e.target.value);
+            }}
           />
           <h3>Peso com bicicleta e carga · {mass} kg</h3>
           <input
@@ -771,10 +834,21 @@ function App({ db }: { db: Data }) {
             <Path /> Como funciona
           </h3>
           <p>
-            Suave prioriza o menor pico em 60 m entre as opções encontradas. A
-            meta de inclinação pode ser ultrapassada. Toque nos minutos para
-            comparar trajetos. Compare os números. Toque na montanha para ver as
-            inclinações.
+            Em Suave, escolha o menor pico de inclinação em 60 m, a menor
+            distância acima da sua meta ou a menor subida total. As três
+            prioridades podem usar ruas diferentes. A meta pode ser
+            ultrapassada.
+          </p>
+          <p>
+            A montanha colore as rampas. O pico mostra a média na subida mais
+            íngreme de 60 m ou no trajeto inteiro se ele for mais curto. Trechos
+            curtos podem ser mais inclinados. O traço laranja no perfil indica o
+            centro do pico.
+          </p>
+          <p>
+            O desvio é calculado sobre a distância da Curta. Com 0%, todos os
+            modos seguem a Curta. Toque nos minutos para comparar ou na linha
+            tracejada da legenda para ocultar a referência.
           </p>
           <p>
             Os pontos A e B são ajustados à rede ciclável próxima (até 180 m).
@@ -796,6 +870,7 @@ function App({ db }: { db: Data }) {
             2017 · AWS Open Data · <a href="/terrain-license.txt">GPLv3</a>.
           </p>
           <p>
+            Flatway 0.9.0 ·{" "}
             <a href="/terrain-source.txt">Fonte e processamento do relevo</a>
           </p>
         </dialog>
@@ -804,7 +879,10 @@ function App({ db }: { db: Data }) {
   );
 }
 async function boot() {
-  const res = await fetch("/sp.gz");
+  const [res, terrain] = await Promise.all([
+    fetch("/sp.gz"),
+    fetch("/terrain.gz"),
+  ]);
   if (!res.ok) throw Error();
   const bytes = await res.arrayBuffer();
   const db = await new Response(
@@ -812,7 +890,6 @@ async function boot() {
       ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))
       : bytes,
   ).json();
-  const terrain = await fetch("/terrain.gz");
   if (!terrain.ok) throw Error();
   const raw = await terrain.arrayBuffer();
   const grid =
@@ -822,7 +899,7 @@ async function boot() {
         ).arrayBuffer()
       : raw;
   applyTerrain(db, new Uint16Array(grid));
-  root.render(<App db={db} />);
+  root.render(<App db={db} plan={plannerClient(db)} />);
 }
 boot().catch(() =>
   root.render(

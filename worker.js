@@ -60,6 +60,10 @@ self.onfetch = (event) => {
       const navigation = req.mode === "navigate";
       const response = await cache.match(navigation ? "/" : req, {
         ignoreSearch: true,
+        // A module or stylesheet can send Origin even when cache.addAll
+        // didn't. The published same-origin files are invariant, even on
+        // hosts that include Vary: Origin on every response.
+        ignoreVary: assets.includes(new URL(req.url).pathname),
       });
       if (response && !response.redirected) return response;
       return fetch(req);

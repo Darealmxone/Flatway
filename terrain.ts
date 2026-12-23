@@ -122,4 +122,25 @@ export function applyTerrain(db: Data, grid: Uint16Array) {
     }
     if (total) db.nodes[i][2] = sum / total;
   });
+
+  // The street file is quantized to 1e-5 degrees. Consecutive vertices at
+  // the same coordinate get a common height even after directional smoothing.
+  // Unrelated overlapping streets (e.g. underpasses) stay independent.
+  const aliases = new Map<number, number>();
+  function root(i: number): number {
+    while (aliases.has(i)) i = aliases.get(i)!;
+    return i;
+  }
+  for (const [, , d, , ids] of db.ways) {
+    if (!d) continue;
+    for (let j = 1; j < ids.length; j++) {
+      const a = ids[j - 1],
+        b = ids[j];
+      if (dist(db.nodes[a], db.nodes[b])) continue;
+      const l = root(a),
+        r = root(b);
+      if (l !== r) aliases.set(r, l);
+    }
+  }
+  for (const i of aliases.keys()) db.nodes[i][2] = db.nodes[root(i)][2];
 }

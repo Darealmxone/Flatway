@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node cache.mjs",
-    "test": "node --import tsx --test tests.ts"
+    "test": "node --import tsx --test tests.ts",
+    "verify:routes": "node --import tsx verifyRoutes.ts"
   },
   "dependencies": {
     "@types/node": "^26.6.12",

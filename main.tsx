@@ -189,7 +189,7 @@ function App({ db }: { db: Data }) {
     }
     if ("serviceWorker" in navigator && import.meta.env.PROD)
       navigator.serviceWorker
-        .register("/sw.js")
+        .register("/sw.js", { updateViaCache: "none" })
         .then((reg) => {
           const check = () => {
             if (reg.waiting && navigator.serviceWorker.controller)

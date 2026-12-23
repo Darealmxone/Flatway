@@ -17,17 +17,16 @@ writeFileSync(
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter((x) => x.isFile() && x.name !== "sw.js")
   .map((x) => (x.parentPath + "/" + x.name).slice(4));
-const hash = createHash("sha256");
-files.forEach((f) => hash.update(readFileSync("dist" + f)));
+const worker = readFileSync("worker.js", "utf8");
+const hash = createHash("sha256").update(worker);
+files.forEach((f) => hash.update(f).update(readFileSync("dist" + f)));
+const assets = files.filter((f) => f !== "/index.html");
 writeFileSync(
   "dist/sw.js",
-  `
-const version='flatway-${hash.digest("hex").slice(0, 14)}'
-self.onmessage=e=>{if(e.data==="activate")e.waitUntil(self.skipWaiting())}
-self.oninstall=e=>e.waitUntil(caches.open(version).then(c=>c.addAll(${JSON.stringify(files)})))
-self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('flatway-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))
-self.onfetch=e=>{
- if(e.request.method==='GET'&&new URL(e.request.url).origin===location.origin)e.respondWith(caches.open(version).then(async c=>await c.match(e.request.mode==='navigate'?'/index.html':e.request,{ignoreSearch:true})||fetch(e.request)))
-}
-`,
+  "const version=" +
+    JSON.stringify("flatway-v2-" + hash.digest("hex").slice(0, 14)) +
+    ";\nconst assets=" +
+    JSON.stringify(assets) +
+    ";\n" +
+    worker,
 );

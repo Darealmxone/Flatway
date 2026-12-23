@@ -40,6 +40,7 @@ test("upgrade bypasses redirected index and serves offline navigation", async ()
     caches,
     fetch,
     URL,
+    Response,
   });
   let pending;
   const waitUntil = (p) => (pending = p);
@@ -55,5 +56,19 @@ test("upgrade bypasses redirected index and serves offline navigation", async ()
   });
   const result = await pending;
   assert.equal(result.redirected, false);
-  assert.equal(await result.text(), "Flatway");
+  assert.equal(await result.text(), readFileSync("dist/index.html", "utf8"));
+});
+test("production cache only lists published runtime assets", () => {
+  const sw = readFileSync("dist/sw.js", "utf8");
+  const assets = JSON.parse(sw.match(/const assets=(.*);/)[1]);
+  assert.ok(assets.includes("/terrain.gz") && assets.includes("/sp.gz"));
+  assert.ok(assets.some((s) => s.startsWith("/assets/") && s.endsWith(".js")));
+  for (const path of [
+    "/index.html",
+    "/wrangler.json",
+    "/.assetsignore",
+    "/_headers",
+    "/version.json",
+  ])
+    assert.ok(!assets.includes(path));
 });

@@ -201,7 +201,14 @@ function App({ db }: { db: Data }) {
           };
           return navigator.serviceWorker.ready;
         })
-        .then(() => ready(true))
+        .then((registration) => {
+          navigator.serviceWorker.addEventListener("message", ({ data }) => {
+            if (data === "cached") ready(true);
+            if (data === "online-only")
+              say("Mapa online. Abra novamente para salvar o mapa offline.");
+          });
+          registration.active?.postMessage("prepare");
+        })
         .catch(() => say("Sem cache offline. Verifique o armazenamento."));
   }, []);
   effect(() => {

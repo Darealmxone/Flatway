@@ -115,3 +115,40 @@ test("local aliases and nearby destinations", () => {
   ])
     assert.equal(find(query)[0]?.name, name);
 });
+import { angleDelta, frame } from "./camera.ts";
+test("heading follows the outgoing street at the vertex and zooms near a turn", () => {
+  const sample: Data = {
+    nodes: [
+      [0, 0, 0],
+      [0, 150, 0],
+      [110, 150, 0],
+    ],
+    ways: [
+      ["Norte", 0, 2, 0, [0, 1]],
+      ["Leste", 0, 2, 0, [1, 2]],
+    ],
+    blocked: [],
+    places: [],
+    turns: [],
+  };
+  const path = network(sample).solve(0, 2, 0)!;
+  const ride = (p: number[]) =>
+    frame(sample, path, guidance(p, path, sample, 5), p, null, null);
+  const a = ride([0, 0]),
+    b = ride([2, 140]),
+    c = ride([0, 150]);
+  assert.ok(b.zoom > a.zoom);
+  assert.equal(b.bearing, 0);
+  assert.equal(c.bearing, 90);
+  assert.ok(Math.abs(b.center[0]) < 0.01);
+  assert.equal(angleDelta(179, -179), 2);
+  assert.equal(angleDelta(-179, 179), -2);
+});
+test("camera uses measured heading off route", () => {
+  const r = net.plan(landmarks[0].p, metro[0].p)[0];
+  const p = [3000, 2000],
+    fix = guidance(p, r, db, 5);
+  const v = frame(db, r, fix, p, 4, 215);
+  assert.equal(v.bearing, 215);
+  assert.deepEqual(v.center, p);
+});

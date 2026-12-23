@@ -51,6 +51,14 @@ export function guidance(
     }
     total += e.len;
   });
+  // At a shared vertex, use the outgoing segment immediately.
+  if (fraction >= 0.999 && idx + 1 < path.edges.length) {
+    idx++;
+    fraction = 0;
+  }
+  const projected = point(idx)
+    .slice(0, 2)
+    .map((v, k) => v + fraction * (point(idx + 1)[k] - v));
   const street = (i: number) => db.ways[path.edges[i].w][0] || "via sem nome";
   let j = idx + 1,
     m = path.edges[idx].len * (1 - fraction),
@@ -71,6 +79,8 @@ export function guidance(
     d += e.len;
   }
   return {
+    projected,
+    idx,
     offset,
     progress,
     action,

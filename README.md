@@ -2,7 +2,15 @@
 
 An experimental local bike route planner for Liberdade and Avenida Paulista, São Paulo. The UI is in Brazilian Portuguese. The opening trip is an example. Search both endpoints, tap the map or use the location button. The mountain button colors uphill grades on the selected route. Settings control detour distance and optional Portuguese next-street alerts.
 
-## 0.7 beta · iPhone
+## 0.8 beta · Follow camera
+
+Tap **Acompanhar com GPS** to begin. The blue arrow tracks your position slightly below the center so you can see the road ahead. The camera follows the route direction, zooms in near maneuvers and aligns to the outgoing street when you reach the turn. A location within 22 m of the route is projected onto it. Beyond that distance the marker uses the raw fix. The app can mistake a parallel road for the planned route.
+
+Drag or pinch to explore. Tap **Recentralizar** or the location button to resume immediately. Automatic follow resumes after eight seconds without interaction or at a detected turn when the map is idle. Battery saver uses flat, instant camera movements. Encerrar restores the north-up overview. Keep the app visible. Temporary GPS failures leave the last fix on screen with a warning.
+
+GitHub Actions runs tests and builds on main pushes and pull requests. The geographic refresh is separate and manually triggered. No Cloudflare configuration is changed.
+
+## Local routing · iPhone
 
 Search for “metro Vergueiro”, “estação Vergueiro”, “metro São Joaquim” or a local address. Blue markers show 21 station references. Pins represent either an entrance or a station centre. Stars save favorites on this device. After updating, close old windows and reopen from the Home Screen. Future waiting workers show an Atualizar button.
 

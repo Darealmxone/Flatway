@@ -649,3 +649,44 @@ button:active {
     color: #214331;
   }
 }
+.gps.rider {
+  width: 36px;
+  height: 36px;
+  background: #136bff;
+  box-shadow:
+    0 0 0 8px #1976ff29,
+    0 3px 9px #0004;
+  z-index: 3;
+  pointer-events: none;
+}
+.gps.rider:after {
+  content: "";
+  width: 17px;
+  height: 20px;
+  background: white;
+  clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%);
+}
+.resume {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  grid-row: 1/2;
+  background: #145add;
+  color: white;
+  padding: 0 14px;
+  box-shadow: 0 3px 12px #0003;
+  border-radius: 24px;
+  z-index: 2;
+}
+.resume:active {
+  transform: translateX(-50%) scale(0.98);
+}
+.resume ~ .legend {
+  display: none;
+}
+@media (min-width: 700px) {
+  .resume {
+    grid-column: 2/3;
+  }
+}

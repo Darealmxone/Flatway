@@ -1,3 +1,4 @@
+import { angleDelta, type Frame } from "./camera";
 import { metro } from "./search";
 import { setWorkerUrl } from "maplibre-gl";
 setWorkerUrl("/maplibre-gl-worker.mjs");
@@ -7,8 +8,13 @@ import {
   LngLatBounds,
   type GeoJSONSource,
 } from "maplibre-gl";
-import { ll, local, type Data, type Point, type Route } from "./route";
-export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
+import { ll, dist, local, type Data, type Point, type Route } from "./route";
+export function scene(
+  db: Data,
+  tap: (p: Point) => void,
+  fail: () => void,
+  browsing: (value: boolean) => void,
+) {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const coords = db.nodes.map(ll);
   const roads = db.ways
@@ -157,6 +163,7 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
   });
   map.on("error", (e) => console.warn(e.error));
   map.on("click", (e) => {
+    if (latest) return;
     const hit = map.queryRenderedFeatures(e.point, {
       layers: ["stations", "stationNames"],
     })[0];
@@ -170,11 +177,111 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
     element.textContent = label;
     return new Marker({ element });
   });
+  let latest: Frame | undefined,
+    paused = false,
+    touched = false,
+    saving = false;
+  let timer: number | undefined;
+  const rider = markers[2];
+  function clear() {
+    window.clearTimeout(timer);
+  }
+  function focus(immediate = false) {
+    if (!latest || paused) return;
+    const { center, bearing, zoom, pitch } = latest;
+    const height = map.getContainer().clientHeight;
+    const duration =
+      immediate ||
+      saving ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : 580;
+    map.easeTo({
+      center: ll(center),
+      offset: [0, Math.round(height * 0.13)],
+      bearing: map.getBearing() + angleDelta(map.getBearing(), bearing),
+      zoom,
+      pitch: saving ? 0 : pitch,
+      duration,
+    });
+  }
+  function recenter() {
+    if (!latest) return;
+    clear();
+    paused = false;
+    browsing(false);
+    focus();
+  }
+  function pause() {
+    if (!latest) return;
+    clear();
+    paused = true;
+    browsing(true);
+  }
+  function resumeLater() {
+    if (!paused || touched) return;
+    clear();
+    timer = window.setTimeout(recenter, 8000);
+  }
+  map.on("movestart", (event) => {
+    if (event.originalEvent) pause();
+  });
+  map.on("dragstart", pause);
+  map.on("moveend", resumeLater);
+  map.on("touchstart", () => {
+    touched = true;
+    clear();
+  });
+  map.on("touchend", () => {
+    touched = false;
+    resumeLater();
+  });
+  map.on("touchcancel", () => {
+    touched = false;
+    resumeLater();
+  });
+  map.on("resize", () => {
+    if (latest && !paused) focus(true);
+  });
+  function stop() {
+    clear();
+    paused = false;
+    touched = false;
+    browsing(false);
+    if (!latest) return;
+    latest = undefined;
+    map.stop();
+    rider.getElement().classList.remove("rider");
+    rider.setRotation(0).setRotationAlignment("viewport");
+    map.jumpTo({ bearing: 0, pitch: 0 });
+  }
   return {
     map,
-    recenter() {
-      if (markers[2].getElement().isConnected)
-        map.jumpTo({ center: markers[2].getLngLat(), zoom: 16 });
+    stop,
+    recenter,
+    follow(next: Frame, battery: boolean) {
+      const first = !latest;
+      const turned =
+        latest &&
+        (latest.route !== next.route ||
+          (latest.turn !== next.turn &&
+            Math.abs(angleDelta(latest.bearing, next.bearing)) > 25));
+      const still =
+        latest &&
+        dist(latest.center, next.center) < 1.8 &&
+        latest.turn === next.turn &&
+        latest.route === next.route;
+      if (still) return;
+      saving = battery;
+      latest = next;
+      rider.getElement().classList.add("rider");
+      rider
+        .setRotationAlignment("map")
+        .setRotation(next.bearing)
+        .setLngLat(ll(next.center));
+      if (!rider.getElement().isConnected) rider.addTo(map);
+      if (paused && turned && !touched && !map.isMoving()) recenter();
+      else focus(first);
     },
     locate(p: Point) {
       markers[2].setLngLat(ll(p)).addTo(map);
@@ -203,14 +310,17 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
         markers[0].remove();
         markers[1].remove();
         if (!r) return;
-        [r.ids[0], r.ids.at(-1)!].forEach((n, i) =>
-          markers[i].setLngLat(coords[n]).addTo(map),
+        [r.ids[0], r.ids.at(-1)!].forEach(
+          (n, i) =>
+            (fit || i === 1) && markers[i].setLngLat(coords[n]).addTo(map),
         );
         if (fit) {
           const b = new LngLatBounds();
           r.ids.forEach((i) => b.extend(coords[i]));
           map.fitBounds(b, {
             padding: { top: 94, bottom: 58, left: 37, right: 60 },
+            pitch: 0,
+            bearing: 0,
             duration: 0,
             maxZoom: 16,
           });

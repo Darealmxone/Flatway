@@ -1,7 +1,8 @@
+import { frame } from "./camera";
 import { directory } from "./search";
 import { applyTerrain } from "./terrain";
 import { guidance } from "./guidance";
-import { effort, steep, ll } from "./route";
+import { effort, steep } from "./route";
 import React, {
   useState as state,
   useMemo as memo,
@@ -116,6 +117,7 @@ function App({ db }: { db: Data }) {
     outside = ref(0),
     token = ref(0);
   const [waiting, refresh] = state<ServiceWorker>();
+  const [browsing, browse] = state(false);
   const [notice, alert] = state(false);
 
   const view = ref<ReturnType<typeof scene> | null>(null),
@@ -152,6 +154,7 @@ function App({ db }: { db: Data }) {
   const isSaved = (s: Stop) =>
     favorites.some((f) => f.name === s.name && dist(f.p, s.p) < 20);
   function end() {
+    view.current?.stop();
     token.current++;
     progress.current = 0;
     outside.current = 0;
@@ -178,6 +181,7 @@ function App({ db }: { db: Data }) {
         db,
         (p) => pick(p),
         () => say("Mapa indisponível. Reabra o app."),
+        browse,
       );
     } catch (err) {
       say("Ative WebGL para ver o mapa.");
@@ -224,6 +228,7 @@ function App({ db }: { db: Data }) {
     };
   }, [guide, battery]);
   function gps(follow: boolean) {
+    pick(undefined);
     end();
     if (follow && voice && window.speechSynthesis) {
       const u = new SpeechSynthesisUtterance("Buscando localização");
@@ -237,8 +242,12 @@ function App({ db }: { db: Data }) {
       say("GPS indisponível");
       return;
     }
-    const fail = () => {
+    const fail = (error: GeolocationPositionError) => {
       if (session !== token.current) return;
+      if (follow && live.current && error.code !== 1) {
+        say("GPS temporariamente indisponível. Aguardando sinal…");
+        return;
+      }
       end();
       say("GPS indisponível. Confira a permissão de localização.");
     };
@@ -249,7 +258,7 @@ function App({ db }: { db: Data }) {
         return;
       }
       const p = local(c.longitude, c.latitude);
-      view.current?.locate(p);
+      if (!follow) view.current?.locate(p);
       if (net.snap(p) < 0) {
         end();
         say("GPS fora da área coberta");
@@ -339,16 +348,18 @@ function App({ db }: { db: Data }) {
         lastPoint.current = p;
         progress.current = current.progress;
       }
-      const map = view.current?.map;
-      if (
-        map &&
-        (!battery || !map.getBounds().contains(ll(p)) || map.getZoom() < 15)
-      )
-        map.jumpTo({ center: ll(p), zoom: 16 });
+      view.current?.follow(
+        frame(db, live.current!, current, p, c.speed, c.heading),
+        battery,
+      );
       travel(current.remaining);
       alert(current.climb);
       const metersToTurn = Math.max(0, Math.round(current.m / 5) * 5);
-      hint("Em " + metersToTurn + " m · " + current.action);
+      hint(
+        (metersToTurn <= 5 ? "Agora" : "Em " + metersToTurn + " m") +
+          " · " +
+          current.action,
+      );
       const key = current.j + "-" + (metersToTurn <= 25 ? "now" : "soon");
       if (
         voice &&
@@ -357,7 +368,8 @@ function App({ db }: { db: Data }) {
         window.speechSynthesis
       ) {
         const u = new SpeechSynthesisUtterance(
-          "Em " + metersToTurn + " metros, " + current.action,
+          (metersToTurn <= 5 ? "Agora, " : "Em " + metersToTurn + " metros, ") +
+            current.action,
         );
         u.lang = "pt-BR";
         window.speechSynthesis.cancel();
@@ -407,6 +419,12 @@ function App({ db }: { db: Data }) {
           <SlidersHorizontal />
         </button>
       </header>
+      {guide && browsing && (
+        <button className="resume" onClick={() => view.current?.recenter()}>
+          <Navigation size={17} />
+          Recentralizar
+        </button>
+      )}
       <aside>
         <button
           title="Inclinação"
@@ -416,7 +434,7 @@ function App({ db }: { db: Data }) {
           <Mountain />
         </button>
         <button
-          title="Minha localização"
+          title={guide ? "Seguir trajeto" : "Minha localização"}
           onClick={() => (guide ? view.current?.recenter() : gps(false))}
         >
           <LocateFixed />

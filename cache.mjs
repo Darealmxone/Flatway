@@ -1,6 +1,3 @@
-import { copyFileSync } from "node:fs";
-for (const f of ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"])
-  copyFileSync("node_modules/maplibre-gl/dist/" + f, "dist/" + f);
 import { readdirSync, writeFileSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -15,10 +12,11 @@ writeFileSync(
     ),
   ].join("\n\n"),
 );
-let commit =
-  process.env.WORKERS_CI_COMMIT_SHA ||
-  process.env.CF_PAGES_COMMIT_SHA ||
-  process.env.GITHUB_SHA;
+let commit = [
+  process.env.WORKERS_CI_COMMIT_SHA,
+  process.env.CF_PAGES_COMMIT_SHA,
+  process.env.GITHUB_SHA,
+].find((s) => s && /^[0-9a-f]{40}$/i.test(s));
 if (!commit) {
   try {
     commit = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -30,7 +28,7 @@ if (!commit) {
 }
 writeFileSync(
   "dist/version.json",
-  JSON.stringify({ app: "Flatway", release: "0.8.2", commit }),
+  JSON.stringify({ app: "Flatway", release: "0.9.0", commit }),
 );
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter((x) => x.isFile() && x.name !== "sw.js")
@@ -43,13 +41,7 @@ files.forEach((f) => hash.update(f).update(readFileSync("dist" + f)));
 const assets = files.filter(
   (f) =>
     f.startsWith("/assets/") ||
-    [
-      "/icon.png",
-      "/app.webmanifest",
-      "/maplibre-gl-worker.mjs",
-      "/sp.gz",
-      "/terrain.gz",
-    ].includes(f),
+    ["/icon.png", "/app.webmanifest", "/sp.gz", "/terrain.gz"].includes(f),
 );
 writeFileSync(
   "dist/sw.js",

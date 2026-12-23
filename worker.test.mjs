@@ -72,3 +72,40 @@ test("production cache only lists published runtime assets", () => {
   ])
     assert.ok(!assets.includes(path));
 });
+
+test("offline module requests tolerate Vary: Origin for packaged assets", async () => {
+  const self = {},
+    origin = "https://flatway.test";
+  const sw = readFileSync("dist/sw.js", "utf8");
+  const assets = JSON.parse(sw.match(/const assets=(.*);/)[1]);
+  assert.ok(assets.some((x) => x.includes("/planner.worker-")));
+  assert.ok(assets.some((x) => x.includes("/maplibre-gl-worker-")));
+  const caches = {
+    open: async () => ({
+      match: async (req, opts) =>
+        opts.ignoreVary ? new Response("stored") : undefined,
+    }),
+  };
+  vm.runInNewContext(sw, {
+    self,
+    location: { origin },
+    caches,
+    URL,
+    Response,
+    fetch: async () => {
+      throw Error("offline");
+    },
+  });
+  function request(path) {
+    let pending;
+    self.onfetch({
+      request: { method: "GET", url: origin + path, mode: "cors" },
+      respondWith: (p) => (pending = p),
+    });
+    return pending;
+  }
+  for (const path of assets)
+    assert.equal(await (await request(path)).text(), "stored");
+  await assert.rejects(request("/nonstatic"), /offline/);
+  assert.equal(request("/version.json"), undefined);
+});

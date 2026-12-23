@@ -1,7 +1,9 @@
 import { angleDelta, type Frame } from "./camera";
 import { metro } from "./search";
 import { setWorkerUrl } from "maplibre-gl";
-setWorkerUrl("/maplibre-gl-worker.mjs");
+import workerURL from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { trace } from "./trace";
+setWorkerUrl(workerURL);
 import {
   Map as GL,
   Marker,
@@ -55,6 +57,10 @@ export function scene(
         streets: {
           type: "geojson",
           data: { type: "FeatureCollection", features: roads } as any,
+        },
+        alternative: {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
         },
         line: {
           type: "geojson",
@@ -123,6 +129,16 @@ export function scene(
             "text-color": dark ? "#9abaf8" : "#244789",
             "text-halo-color": dark ? "#16232b" : "#fff",
             "text-halo-width": 1.7,
+          },
+        },
+        {
+          id: "alternative",
+          type: "line",
+          source: "alternative",
+          paint: {
+            "line-color": dark ? "#e5e9fa" : "#495d70",
+            "line-width": 4,
+            "line-dasharray": [2, 1.5],
           },
         },
         ...["case", "route"].map((id, i) => ({
@@ -240,8 +256,10 @@ export function scene(
     touched = false;
     resumeLater();
   });
+  let fitPreview: (() => void) | undefined;
   map.on("resize", () => {
     if (latest && !paused) focus(true);
+    else if (!latest) fitPreview?.();
   });
   function stop() {
     clear();
@@ -255,6 +273,14 @@ export function scene(
     rider.setRotation(0).setRotationAlignment("viewport");
     map.jumpTo({ bearing: 0, pitch: 0 });
   }
+  let revision = 0;
+  const peakLabel = document.createElement("div");
+  peakLabel.className = "peak-label";
+  const peakPin = new Marker({
+    element: peakLabel,
+    anchor: "bottom",
+    offset: [0, -4],
+  });
   return {
     map,
     stop,
@@ -286,27 +312,37 @@ export function scene(
     locate(p: Point) {
       markers[2].setLngLat(ll(p)).addTo(map);
     },
-    draw(r: Route | undefined, heat: boolean, fit: boolean) {
+    draw(
+      r: Route | undefined,
+      heat: boolean,
+      fit: boolean,
+      grade: number,
+      alternative?: Route,
+      inspectPeak = false,
+    ) {
+      const version = ++revision;
+      fitPreview = undefined;
       const update = () => {
-        const features = (r?.edges || []).map((e, i) => ({
-          type: "Feature",
-          properties: {
-            color: !heat
-              ? "#5149e2"
-              : e.g > 7
-                ? "#cf3f35"
-                : e.g > 4
-                  ? "#eb892e"
-                  : "#008969",
-          },
-          geometry: {
-            type: "LineString",
-            coordinates: [coords[r!.ids[i]], coords[e.to]],
-          },
-        }));
+        if (version !== revision) return;
+        const line = r && trace(coords, r, heat, grade);
         map
           .getSource<GeoJSONSource>("line")
-          ?.setData({ type: "FeatureCollection", features } as any);
+          ?.setData({
+            type: "FeatureCollection",
+            features: line?.features ?? [],
+          });
+        map.getSource<GeoJSONSource>("alternative")?.setData({
+          type: "FeatureCollection",
+          features: alternative
+            ? trace(coords, alternative, false, grade).features
+            : [],
+        });
+        peakPin.remove();
+        if (r && line && fit && heat && r.peak > 0.05) {
+          peakLabel.textContent =
+            "Pico " + r.peak.toFixed(1).replace(".", ",") + "%";
+          peakPin.setLngLat(line.peak).addTo(map);
+        }
         markers[0].remove();
         markers[1].remove();
         if (!r) return;
@@ -314,16 +350,28 @@ export function scene(
           (n, i) =>
             (fit || i === 1) && markers[i].setLngLat(coords[n]).addTo(map),
         );
-        if (fit) {
+        if (fit && inspectPeak && line) {
+          map.jumpTo({ center: line.peak, zoom: 16.8, bearing: 0, pitch: 0 });
+        } else if (fit) {
           const b = new LngLatBounds();
           r.ids.forEach((i) => b.extend(coords[i]));
-          map.fitBounds(b, {
-            padding: { top: 94, bottom: 58, left: 37, right: 60 },
-            pitch: 0,
-            bearing: 0,
-            duration: 0,
-            maxZoom: 16,
-          });
+          alternative?.ids.forEach((i) => b.extend(coords[i]));
+          fitPreview = () => {
+            const height = map.getContainer().clientHeight;
+            map.fitBounds(b, {
+              padding: {
+                top: Math.min(alternative ? 134 : 102, height * 0.39),
+                bottom: Math.min(heat ? 112 : 68, height * 0.3),
+                left: 37,
+                right: 66,
+              },
+              pitch: 0,
+              bearing: 0,
+              duration: 0,
+              maxZoom: 16,
+            });
+          };
+          fitPreview();
         }
       };
       if (map.isStyleLoaded() || map.getSource("line")) update();

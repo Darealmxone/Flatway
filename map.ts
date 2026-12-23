@@ -1,3 +1,4 @@
+import { metro } from "./search";
 import { setWorkerUrl } from "maplibre-gl";
 setWorkerUrl("/maplibre-gl-worker.mjs");
 import {
@@ -8,6 +9,7 @@ import {
 } from "maplibre-gl";
 import { ll, local, type Data, type Point, type Route } from "./route";
 export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   const coords = db.nodes.map(ll);
   const roads = db.ways
     .filter((w) => w[4].length >= 2)
@@ -33,6 +35,17 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
     style: {
       version: 8,
       sources: {
+        stations: {
+          type: "geojson",
+          data: {
+            type: "FeatureCollection",
+            features: metro.map((s) => ({
+              type: "Feature",
+              properties: { name: s.name.slice(6) },
+              geometry: { type: "Point", coordinates: ll(s.p) },
+            })),
+          },
+        },
         streets: {
           type: "geojson",
           data: { type: "FeatureCollection", features: roads } as any,
@@ -46,14 +59,14 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
         {
           id: "base",
           type: "background",
-          paint: { "background-color": "#e6e9e5" },
+          paint: { "background-color": dark ? "#17252b" : "#e6e9e5" },
         },
         {
           id: "park",
           type: "fill",
           source: "streets",
           filter: ["==", "k", 4],
-          paint: { "fill-color": "#bfddc7" },
+          paint: { "fill-color": dark ? "#234b3f" : "#bfddc7" },
         },
         {
           id: "road",
@@ -61,7 +74,13 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
           source: "streets",
           filter: ["!=", "k", 4],
           paint: {
-            "line-color": ["match", ["get", "k"], 3, "#a2ccc2", "#ffffff"],
+            "line-color": [
+              "match",
+              ["get", "k"],
+              3,
+              dark ? "#37736a" : "#a2ccc2",
+              dark ? "#46565d" : "#ffffff",
+            ],
             "line-width": [
               "interpolate",
               ["linear"],
@@ -71,6 +90,33 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
               16,
               ["match", ["get", "k"], 2, 17, 1, 10, 6],
             ],
+          },
+        },
+        {
+          id: "stations",
+          type: "circle",
+          source: "stations",
+          paint: {
+            "circle-color": "#2857b0",
+            "circle-radius": 5,
+            "circle-stroke-color": "#fff",
+            "circle-stroke-width": 2,
+          },
+        },
+        {
+          id: "stationNames",
+          type: "symbol",
+          source: "stations",
+          layout: {
+            "text-field": ["get", "name"],
+            "text-size": 12,
+            "text-font": ["Arial"],
+            "text-offset": [0, 1.2],
+          },
+          paint: {
+            "text-color": dark ? "#9abaf8" : "#244789",
+            "text-halo-color": dark ? "#16232b" : "#fff",
+            "text-halo-width": 1.7,
           },
         },
         ...["case", "route"].map((id, i) => ({
@@ -101,8 +147,8 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
             "symbol-sort-key": ["*", -1, ["get", "k"]],
           },
           paint: {
-            "text-color": "#58675e",
-            "text-halo-color": "#fff",
+            "text-color": dark ? "#b6c6cb" : "#58675e",
+            "text-halo-color": dark ? "#15272c" : "#fff",
             "text-halo-width": 1.7,
           },
         },
@@ -110,7 +156,13 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
     },
   });
   map.on("error", (e) => console.warn(e.error));
-  map.on("click", (e) => tap(local(e.lngLat.lng, e.lngLat.lat)));
+  map.on("click", (e) => {
+    const hit = map.queryRenderedFeatures(e.point, {
+      layers: ["stations", "stationNames"],
+    })[0];
+    const station = metro.find((s) => s.name.slice(6) === hit?.properties.name);
+    tap(station?.p ?? local(e.lngLat.lng, e.lngLat.lat));
+  });
   map.getCanvas().addEventListener("webglcontextlost", fail);
   const markers = ["A", "B", ""].map((label) => {
     const element = document.createElement("b");
@@ -120,6 +172,10 @@ export function scene(db: Data, tap: (p: Point) => void, fail: () => void) {
   });
   return {
     map,
+    recenter() {
+      if (markers[2].getElement().isConnected)
+        map.jumpTo({ center: markers[2].getLngLat(), zoom: 16 });
+    },
     locate(p: Point) {
       markers[2].setLngLat(ll(p)).addTo(map);
     },

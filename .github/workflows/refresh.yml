@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: '24'
       - run: |
-          pip install osmium scipy numpy
+          pip install osmium scipy numpy laspy lazrs pyproj
+          python lidar.py /tmp/tiles
+          python raster.py /tmp/tiles
           curl -fLO --retry 2 https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf
           curl -fLO --retry 2 https://s3.amazonaws.com/elevation-tiles-prod/skadi/S24/S24W047.hgt.gz
           python prepare.py sudeste-latest.osm.pbf S24W047.hgt.gz
@@ -25,5 +27,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: candidate
-          path: public/sp.gz
+          path: public/*.gz
           retention-days: 3

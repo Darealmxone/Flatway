@@ -2,23 +2,32 @@
 
 An experimental local bike route planner for Liberdade and Avenida Paulista, São Paulo. The UI is in Brazilian Portuguese. The opening trip is an example. Search both endpoints, tap the map or use the location button. The mountain button colors uphill grades on the selected route. Settings control detour distance and optional Portuguese next-street alerts.
 
+## 0.7 beta · iPhone
+
+Search for “metro Vergueiro”, “estação Vergueiro”, “metro São Joaquim” or a local address. Blue markers show 21 station references. Pins represent either an entrance or a station centre. Stars save favorites on this device. After updating, close old windows and reopen from the Home Screen. Future waiting workers show an Atualizar button.
+
+Choose Suave for the lowest estimated uphill peak among available candidates. The percent beneath each mode is the steepest sampled 60 m uphill grade. Tap the minutes row to compare distance, time, ascent, peak, distance over your preferred uphill grade and estimated gross pay per moving hour. The detour offer can increase the saved distance allowance in five-point increments. The wheel of options can include identical routes.
+
 ## Run and deploy
 
 Use Node 24. Run `npm ci`, `npm test`, then `npm run build`. Serve dist over HTTPS or localhost, for example with `npx vite preview`. The production build packages the MapLibre worker and generates a content-versioned service worker. For Cloudflare Pages import main, use `npm run build` and output directory `dist`. No API key, personal account or server database is required. The hosted URL will be public unless access controls are configured separately.
 
 Open in Safari and use Share → Add to Home Screen. Launch once while online and wait for “Offline pronto”. The browser may evict data. Keep Flatway visible for GPS. Check the route before riding. GPS is processed in memory. Alerts rely on available system voices.
 
-## What the numbers mean
+## How the planner works
 
-Five weighted Dijkstra searches on a directed road graph generate candidates. Curta minimizes network distance. Equilibrada scores uphill exposure, ascent, peak and distance. Suave compares estimated peak uphill grade over approximately 60 m at graph nodes, then ascent within the same rounded grade. The detour cap is relative to Curta. Modes can coincide. This is a heuristic search, without a guarantee of finding a globally flattest path.
+A* searches respect directed roads, tagged barriers and supported via-node turn restrictions. The planner searches grade ceilings and adds weighted alternatives penalizing uphill slopes beyond the selected target. Curta minimizes route distance. Suave minimizes estimated peak grade rounded to a tenth, then considers effort and distance. Mista balances hills and time. Eco emphasizes modeled calories. Entrega emphasizes time with a fatigue penalty. Both Entrega and Mista increase effort penalties as tracked distance and ascent accumulate locally that day. The index is a heuristic, not a physiological measurement.
 
-Snapping can shift either endpoint up to 180 m. A and B show the snapped points. Distances exclude the approach. Point and street search is local and incomplete. Street-only matches use a representative segment. One-way and access tags and simple via-node restrictions are included, with incomplete handling of conditional, complex and bicycle-specific restrictions. Foreground GPS approximates progress by the nearest route node and retries routing when distant. Next-street alerts do not provide turn-by-turn directions. Verify real-world access, crossings and signs.
+Defaults are 104 kg combined mass, 130 W, 5% preferred slope and 30% extra network distance. Moving time uses a steady-state cycling model with rolling resistance, gravity, aerodynamic drag, a speed cap, 95% drivetrain and 22% metabolic efficiency. It excludes waiting, wind, turns, acceleration and traffic. Income estimates use the manually entered fare and moving time only. No integration with iFood or a bank.
 
-## Offline data and attribution
+## Limits and testing
 
-The bundled public/sp.gz is a gzip-compressed JSON database. The clipping box is [-46.679,-23.590,-46.612,-23.538]. Coordinates are offsets in 1e-5 degrees from (-46.65,-23.56), elevations in decimeters. Generate a fresh snapshot with Python 3.12 and `pip install osmium scipy numpy`, then run `python prepare.py sudeste-latest.osm.pbf S24W047.hgt.gz`. The source extract changes over time. Run tests and review the resulting map before releasing an update.
+The route set is heuristic. The grade preference can be exceeded. Snapping can move endpoints up to 180 m. Distances exclude the approach. Street-only matches use a representative point. Address coverage, turns, access, construction, crosswalks and complex bicycle-specific restrictions are incomplete. Directions use segment projection, road names and turn geometry. Two off-route samples trigger recalculation. Alerts can be ambiguous at forks, stacked streets or roundabouts. Check signs and crossings before proceeding.
 
-- Street network and search data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The derived database is provided under ODbL 1.0. [Geofabrik source](https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf).
-- [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) © Mapzen, hosted by AWS Open Data, including SRTM sources. [Elevation grid](https://s3.amazonaws.com/elevation-tiles-prod/skadi/S24/S24W047.hgt.gz). Approximately 30 m samples with Gaussian smoothing and bilinear interpolation. No GeoSampa LiDAR or bridge/tunnel correction yet. Buildings, grade separation, noise and smoothing can seriously affect estimates. No street-level accuracy or safety guarantee.
+Foreground navigation requests a screen wake lock where supported. Battery mode disables that request, allows older positions and relaxes GPS accuracy. Offline speech depends on installed system voices. Favorites, preferences and daily totals stay in local storage. Physical iPhone, real-world accuracy, battery runtime and route legality require field validation before a stable release.
 
-The app works with the committed snapshot. No external routing API calls, terrain downloads or paid processing jobs run on install.
+## Data and attribution
+
+- Street network and places © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The derived street database [sp.gz](/public/sp.gz) is provided under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Bounding box [-46.679,-23.590,-46.612,-23.538]. Node offsets are in 1e-5 degrees from (-46.65,-23.56). Legacy heights in sp.gz use [Mapzen terrain](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) and are replaced at runtime.
+- Prefeitura Municipal de São Paulo (PMSP) LiDAR Point Cloud was accessed on 2026-12-23 from https://registry.opendata.aws/pmsp-lidar/. The separate terrain.gz grid and its processing scripts are provided under [GPLv3](public/terrain-license.txt). See lidar.py and raster.py for the source and transformation. Runtime uses 2017 ground returns sampled through EPT depth 7. The grid spacing is approximately 8–9 m. Six nearby ground samples per cell are aggregated and smoothed. Ground sampling is uneven and grid spacing is not accuracy. The planner interpolates mapped bridge and tunnel approaches, then smooths along roads. Structures and recent changes can still distort slopes.
+- Regenerate using the manual GitHub Actions workflow or its commands in .github/workflows/refresh.yml. It produces a candidate package for review. No map server or automated paid tasks are required. The terrain is a 846 × 656 little-endian unsigned decimeter array. The static deployment includes the terrain processing source and license.

@@ -26,7 +26,7 @@ export const landmarks: Stop[] = [
   ["Japan House", -46.6459, -23.5701],
 ].map(([name, x, y]) => ({ name: String(name), p: local(+x, +y) }));
 type Edge = { to: number; w: number; len: number; rise: number; g: number };
-type State = { id: number; c: number; e: Edge; prev?: State };
+type State = { id: number; rank: number; c: number; e: Edge; prev?: State };
 export type Route = {
   ids: number[];
   edges: Edge[];
@@ -102,7 +102,13 @@ export function network(data: Data) {
     });
     return id;
   }
-  function solve(a: number, b: number, factor: number): Route | null {
+  function solve(
+    a: number,
+    b: number,
+    factor: number,
+    ceiling = Infinity,
+    target = 5,
+  ): Route | null {
     if (a < 0 || b < 0 || a === b) return null;
     const heap: State[] = [],
       best = new Map<number, number>();
@@ -110,13 +116,13 @@ export function network(data: Data) {
       let i = heap.length;
       while (i) {
         const j = (i - 1) >> 1;
-        if (heap[j].c <= s.c) break;
+        if (heap[j].rank <= s.rank) break;
         heap[i] = heap[j];
         i = j;
       }
       heap[i] = s;
     }
-    push({ id: -1, c: 0, e: { to: a, w: -1, len: 0, rise: 0, g: 0 } });
+    push({ id: -1, rank: 0, c: 0, e: { to: a, w: -1, len: 0, rise: 0, g: 0 } });
     while (heap.length) {
       const top = heap[0],
         end = heap.pop()!;
@@ -124,8 +130,8 @@ export function network(data: Data) {
         let i = 0;
         while (i * 2 + 1 < heap.length) {
           let j = i * 2 + 1;
-          if (heap[j + 1]?.c < heap[j].c) j++;
-          if (end.c <= heap[j].c) break;
+          if (heap[j + 1]?.rank < heap[j].rank) j++;
+          if (end.rank <= heap[j].rank) break;
           heap[i] = heap[j];
           i = j;
         }
@@ -175,47 +181,112 @@ export function network(data: Data) {
           continue;
         const id = e.to * (ways.length + 1) + e.w;
         const road = ways[e.w][1];
+        // A short rise should not count as a sustained hill, especially on tiny map segments.
+        const grade = (100 * Math.max(0, e.rise)) / Math.max(5, e.len);
+        if (grade > ceiling) continue;
+        const excess = Math.max(0, grade - target);
+        const penalty =
+          grade * 0.095 + grade * grade * 0.022 + excess * excess * 0.42;
         const c =
           top.c +
           e.len *
             (1 +
               factor *
-                (e.g ** 2 / 20 + (road === 2 ? 0.15 : road === 3 ? -0.04 : 0)));
+                (penalty + (road === 2 ? 0.18 : road === 3 ? 0 : 0.035)));
         if (c >= (best.get(id) ?? Infinity)) continue;
         best.set(id, c);
-        push({ id, c, e, prev: top });
+        push({ id, c, rank: c + dist(nodes[e.to], nodes[b]), e, prev: top });
       }
     }
     return null;
   }
-  function plan(p: Point, q: Point) {
+  function plan(p: Point, q: Point, target = 5, limit = 30) {
     const a = snap(p),
-      b = snap(q);
-    const list: Route[] = [];
-    for (const f of [0, 0.25, 0.8, 2, 6]) {
-      const r = solve(a, b, f);
-      if (r && !list.some((x) => x.ids.join() == r.ids.join())) list.push(r);
+      b = snap(q),
+      list: Route[] = [];
+    const seen = new Set<string>();
+    function add(r: Route | null) {
+      if (!r) return;
+      const key = r.ids.join();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(r);
+      }
     }
+    const direct = solve(a, b, 0);
+    if (!direct) return list;
+    add(direct);
+    if (!limit) return list;
+    // Binary search the lowest edge-grade ceiling reachable inside the distance cap.
+    let low = 0,
+      high = 24;
+    for (let j = 0; j < 6; j++) {
+      const mid = (low + high) / 2,
+        r = solve(a, b, 0, mid);
+      if (r && r.len <= direct.len * (1 + limit / 100)) {
+        add(r);
+        high = mid;
+      } else low = mid;
+    }
+    for (const weight of [0.08, 0.35, 1.5, 6])
+      add(solve(a, b, weight, Infinity, target));
+    add(solve(a, b, 0.45, high, target));
     return list;
   }
   return { plan, snap, solve };
 }
-export function options(list: Route[], limit: number) {
-  const valid = list.filter((x) => x.len <= list[0].len * (1 + limit / 100));
+export function effort(r: Route, mass = 104, watts = 130) {
+  let seconds = 0,
+    joules = 0;
+  for (const e of r.edges) {
+    const force = mass * 9.81 * (0.007 + e.rise / e.len);
+    let lo = 0,
+      hi = 6.4;
+    for (let j = 0; j < 10; j++) {
+      const v = (lo + hi) / 2;
+      if ((force + 0.32 * v * v) * v > watts * 0.95) hi = v;
+      else lo = v;
+    }
+    seconds += e.len / hi;
+    joules += (Math.max(0, force + 0.32 * hi * hi) * e.len) / 0.95;
+  }
+  return { minutes: seconds / 60, kcal: joules / (4184 * 0.22) };
+}
+export function steep(r: Route, target: number) {
+  return r.edges.reduce((n, e) => n + (e.g > target ? e.len : 0), 0);
+}
+export function options(
+  list: Route[],
+  limit: number,
+  target = 5,
+  fatigue = 0,
+  mass = 104,
+  watts = 130,
+) {
+  const valid = list.filter((r) => r.len <= list[0].len * (1 + limit / 100));
   if (!valid.length) return [];
-  const cost = (x: Route) => x.hill + 200 * x.up + 1600 * x.peak;
-  const pick = (weight: number) =>
-    valid.reduce((a, b) =>
-      cost(a) + weight * a.len <= cost(b) + weight * b.len ? a : b,
-    );
-  const smooth = valid.reduce((a, b) =>
-    Math.round(a.peak * 10) === Math.round(b.peak * 10)
-      ? a.up <= b.up
-        ? a
-        : b
-      : a.peak < b.peak
-        ? a
-        : b,
+  const metrics = valid.map((r) => {
+    const { minutes, kcal } = effort(r, mass, watts);
+    const cost =
+      steep(r, target) +
+      r.up * 4 +
+      Math.max(0, r.peak - target) * 70 +
+      r.hill * 0.002;
+    return { r, cost, minutes, kcal };
+  });
+  const pick = (score: (x: (typeof metrics)[number]) => number) =>
+    metrics.reduce((a, b) => (score(a) <= score(b) ? a : b)).r;
+  const smooth = pick(
+    (x) => Math.round(x.r.peak * 10) * 1e7 + x.cost + x.r.len * 0.02,
   );
-  return [valid[0], pick(35), smooth];
+  return [
+    valid[0],
+    pick((x) => x.minutes * 70 + x.cost * (0.65 + fatigue)),
+    smooth,
+    pick(
+      (x) =>
+        x.minutes * 100 + x.kcal * (1 + fatigue) + x.cost * (0.16 + fatigue),
+    ),
+    pick((x) => x.kcal + x.cost * 0.015),
+  ];
 }

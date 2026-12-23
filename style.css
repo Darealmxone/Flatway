@@ -410,3 +410,242 @@ aside,
     grid-column: 2/3;
   }
 }
+/* Compact route sheet, with large targets for the ride controls. */
+section {
+  padding: 12px 16px max(9px, env(safe-area-inset-bottom));
+  background: #fffffff5;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 -8px 38px #1029201c;
+}
+header span {
+  color: #00715e;
+  background: #fafffaf0;
+}
+nav {
+  margin: 8px 0 13px;
+  background: #edf2f1;
+  gap: 2px;
+}
+nav button {
+  font-size: 12px;
+  letter-spacing: -0.32px;
+  min-width: 0;
+  min-height: 48px;
+  flex-direction: column;
+  gap: 0;
+  transition:
+    background 0.22s,
+    color 0.22s;
+}
+nav button small {
+  font-size: 11px;
+  margin: 2px 0 0;
+}
+nav button.on small,
+.cue small {
+  color: #baff92;
+}
+.stats {
+  font-size: 21px;
+}
+.stats small {
+  font-size: 11px;
+}
+.profile {
+  margin-top: 7px;
+}
+.profile svg {
+  height: 31px;
+}
+.details {
+  font-size: 13px;
+  color: #4758ae;
+  min-height: 32px;
+  width: 100%;
+  gap: 3px;
+}
+.details svg {
+  width: 14px;
+}
+.compare {
+  margin: 0 0 9px;
+  font-size: 12px;
+}
+.go {
+  box-shadow: 0 6px 14px #14332920;
+}
+.update {
+  width: auto;
+  font-size: 13px;
+  padding: 0 14px;
+  margin-left: auto;
+  margin-right: 6px;
+}
+.result,
+.option {
+  display: flex;
+  border-bottom: 1px solid #e5ebe9;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.result button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.result button + button {
+  margin-left: auto;
+  font-size: 24px;
+  min-width: 44px;
+  justify-content: center;
+  color: #7a5b00;
+}
+.option {
+  width: 100%;
+  padding: 12px;
+  border-radius: 16px;
+  margin: 5px 0;
+  font-size: 14px;
+}
+.option b {
+  width: 66px;
+}
+.active {
+  background: #dff5e8;
+}
+.cue {
+  padding: 16px;
+  background: #153d35;
+  color: white;
+  border-radius: 18px;
+  margin: 0 0 14px;
+}
+.cue h3 {
+  margin: 7px 0 0;
+  font-size: 21px;
+}
+.riding .stats {
+  margin-bottom: 14px;
+}
+dialog {
+  border-radius: 22px;
+  box-shadow: 0 10px 60px #1233;
+}
+dialog .row {
+  position: sticky;
+  top: 0;
+  background: white;
+}
+button:active {
+  transform: scale(0.98);
+}
+@media (max-height: 740px) {
+  section {
+    padding-top: 6px;
+  }
+  .profile {
+    display: none;
+  }
+  nav {
+    margin: 5px 0;
+  }
+  nav button {
+    min-height: 42px;
+  }
+  footer {
+    margin-top: 5px;
+  }
+}
+@media (max-width: 360px) {
+  section {
+    padding-inline: 10px;
+  }
+  .stats {
+    font-size: 18px;
+  }
+  nav button {
+    font-size: 11px;
+  }
+  header span {
+    font-size: 10px;
+  }
+}
+.offer {
+  font-size: 13px;
+  min-height: 32px;
+  color: #087057;
+  background: #e0f6ed;
+  border-radius: 11px;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.offer svg {
+  width: 15px;
+}
+@media (prefers-color-scheme: dark) {
+  body,
+  dialog,
+  dialog .row {
+    background: #12232b;
+    color: #e8f3f6;
+  }
+  section,
+  header strong,
+  header button,
+  aside,
+  .pinmenu {
+    background: #182b33f5;
+    color: #f1f6fc;
+  }
+  nav,
+  .stops > button,
+  input,
+  .row button {
+    background: #273e48;
+  }
+  .on,
+  .go,
+  .active {
+    background: #bfef99;
+    color: #152e2e;
+  }
+  .go svg {
+    color: #152e2e;
+    fill: #152e2e;
+  }
+  nav button.on small {
+    color: #254643;
+  }
+  small,
+  p,
+  footer {
+    color: #b4c4cc;
+  }
+  .details {
+    color: #c8bcff;
+  }
+  .credits,
+  .msg,
+  .legend {
+    color: #213831;
+  }
+  .profile path:first-child {
+    fill: #343951;
+  }
+  .profile path + path {
+    stroke: #b1aaff;
+  }
+  .result,
+  .option,
+  .stats div + div,
+  .stops div button + button {
+    border-color: #3a515b;
+  }
+  .result button + button {
+    color: #efce82;
+  }
+  .option.active small {
+    color: #214331;
+  }
+}
